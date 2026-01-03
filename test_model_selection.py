@@ -36,7 +36,7 @@ def test_model_selection_pipeline():
             df=df,
             target_col='Target',
             apply_smote=True,
-            feature_selection_k=20,
+            feature_selection_k=25,
             random_state=42
         )
         

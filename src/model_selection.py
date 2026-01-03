@@ -1,11 +1,14 @@
 import pandas as pd
 import numpy as np
 from sklearn.model_selection import GridSearchCV, cross_val_score, StratifiedKFold
-from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
+from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier, StackingClassifier, VotingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.svm import SVC
 from sklearn.neighbors import KNeighborsClassifier
-from sklearn.metrics import classification_report, confusion_matrix, roc_auc_score, accuracy_score
+from sklearn.metrics import classification_report, confusion_matrix, roc_auc_score, accuracy_score, precision_recall_curve
+from sklearn.calibration import CalibratedClassifierCV
+from xgboost import XGBClassifier
+from lightgbm import LGBMClassifier
 import matplotlib.pyplot as plt
 import seaborn as sns
 from datetime import datetime
@@ -84,9 +87,40 @@ class ModelSelector:
                     'weights': ['uniform', 'distance'],
                     'metric': ['euclidean', 'manhattan', 'minkowski']
                 }
+            },
+
+            'XGBoost': {
+                'model': XGBClassifier(
+                    random_state=self.random_state,
+                    eval_metric='logloss',
+                    verbosity=0
+                ),
+                'params': {
+                    'n_estimators': [100, 200, 300],
+                    'learning_rate': [0.01, 0.1, 0.2],
+                    'max_depth': [3, 5, 7],
+                    'min_child_weight': [1, 3, 5],
+                    'subsample': [0.8, 1.0],
+                    'colsample_bytree': [0.8, 1.0]
+                }
+            },
+
+            'LightGBM': {
+                'model': LGBMClassifier(
+                    random_state=self.random_state,
+                    verbosity=-1
+                ),
+                'params': {
+                    'n_estimators': [100, 200, 300],
+                    'learning_rate': [0.01, 0.1, 0.2],
+                    'max_depth': [3, 5, 7, -1],
+                    'num_leaves': [31, 50, 100],
+                    'min_child_samples': [10, 20, 30],
+                    'subsample': [0.8, 1.0]
+                }
             }
         }
-        
+
         print(f"Defined {len(self.models)} models for evaluation")
         return self.models
     
@@ -351,68 +385,232 @@ class ModelSelector:
                 return self.models[best_model_name]['model'], best_model_name
             else:
                 return None, None
-        
+
         best_model_name = max(self.grid_search_results.items(), key=lambda x: x[1].best_score_)[0]
         return self.best_models[best_model_name], best_model_name
-    
-    def full_model_selection_pipeline(self, X_train, X_test, y_train, y_test, 
-                                    perform_grid_search=True, plot_results=True):
+
+    def create_ensemble_models(self, X_train, y_train):
         """
-        Complete model selection pipeline including CV, grid search, and evaluation.
+        Create ensemble models (stacking and voting) using the best individual models.
+        """
+        print(f"\n{'='*60}")
+        print("CREATING ENSEMBLE MODELS")
+        print(f"{'='*60}")
+
+        if not self.best_models:
+            print("No best models available. Run grid search first.")
+            return None
+
+        # Select top 3 models for ensemble (excluding K-NN which can be slow)
+        model_scores = {
+            name: self.grid_search_results[name].best_score_
+            for name in self.best_models.keys()
+            if name != 'K-Nearest Neighbors'
+        }
+        top_models = sorted(model_scores.items(), key=lambda x: x[1], reverse=True)[:3]
+        print(f"Using top 3 models for ensemble: {[m[0] for m in top_models]}")
+
+        # Create base estimators for stacking
+        estimators = [(name, self.best_models[name]) for name, _ in top_models]
+
+        # 1. Stacking Classifier with Logistic Regression as meta-learner
+        print("\nCreating Stacking Classifier...")
+        stacking_clf = StackingClassifier(
+            estimators=estimators,
+            final_estimator=LogisticRegression(random_state=self.random_state, max_iter=1000),
+            cv=3,
+            n_jobs=self.n_jobs,
+            passthrough=False
+        )
+        stacking_clf.fit(X_train, y_train)
+        self.best_models['Stacking Ensemble'] = stacking_clf
+        print("  Stacking Classifier created and trained")
+
+        # 2. Voting Classifier (soft voting for probability-based)
+        print("\nCreating Voting Classifier...")
+        voting_clf = VotingClassifier(
+            estimators=estimators,
+            voting='soft',
+            n_jobs=self.n_jobs
+        )
+        voting_clf.fit(X_train, y_train)
+        self.best_models['Voting Ensemble'] = voting_clf
+        print("  Voting Classifier created and trained")
+
+        return {
+            'stacking': stacking_clf,
+            'voting': voting_clf,
+            'base_models': [m[0] for m in top_models]
+        }
+
+    def find_optimal_threshold(self, model, X_test, y_test, target_recall=0.75):
+        """
+        Find the optimal classification threshold to achieve a target recall for the positive class.
+
+        Parameters:
+        -----------
+        model : trained classifier
+            Model with predict_proba method
+        X_test : array-like
+            Test features
+        y_test : array-like
+            Test labels
+        target_recall : float
+            Target recall for the positive class (>50K)
+
+        Returns:
+        --------
+        dict : Threshold analysis results
+        """
+        print(f"\n{'='*60}")
+        print("THRESHOLD OPTIMIZATION")
+        print(f"{'='*60}")
+
+        # Convert y_test to numeric
+        if y_test.dtype == 'object':
+            y_test_numeric = y_test.map({
+                '<=50K': 0, '>50K': 1,
+                '<=50K.': 0, '>50K.': 1,
+                ' <=50K': 0, ' >50K': 1,
+                ' <=50K.': 0, ' >50K.': 1
+            })
+        else:
+            y_test_numeric = y_test
+
+        # Get probability predictions
+        y_proba = model.predict_proba(X_test)[:, 1]
+
+        # Calculate precision-recall curve
+        precisions, recalls, thresholds = precision_recall_curve(y_test_numeric, y_proba)
+
+        # Find threshold for target recall
+        threshold_results = []
+        for threshold in np.arange(0.1, 0.9, 0.05):
+            y_pred = (y_proba >= threshold).astype(int)
+            acc = accuracy_score(y_test_numeric, y_pred)
+            roc = roc_auc_score(y_test_numeric, y_proba)
+
+            # Get precision/recall for positive class
+            report = classification_report(y_test_numeric, y_pred, output_dict=True, zero_division=0)
+            pos_precision = report['1']['precision']
+            pos_recall = report['1']['recall']
+            pos_f1 = report['1']['f1-score']
+
+            threshold_results.append({
+                'threshold': threshold,
+                'accuracy': acc,
+                'roc_auc': roc,
+                'high_income_precision': pos_precision,
+                'high_income_recall': pos_recall,
+                'high_income_f1': pos_f1
+            })
+
+        results_df = pd.DataFrame(threshold_results)
+
+        # Find threshold closest to target recall
+        results_df['recall_diff'] = abs(results_df['high_income_recall'] - target_recall)
+        optimal_idx = results_df['recall_diff'].idxmin()
+        optimal_threshold = results_df.loc[optimal_idx, 'threshold']
+
+        print(f"Target recall: {target_recall}")
+        print(f"Optimal threshold: {optimal_threshold:.2f}")
+        print(f"\nPerformance at optimal threshold:")
+        print(f"  Accuracy: {results_df.loc[optimal_idx, 'accuracy']:.4f}")
+        print(f"  High-income Precision: {results_df.loc[optimal_idx, 'high_income_precision']:.4f}")
+        print(f"  High-income Recall: {results_df.loc[optimal_idx, 'high_income_recall']:.4f}")
+        print(f"  High-income F1: {results_df.loc[optimal_idx, 'high_income_f1']:.4f}")
+
+        print(f"\nThreshold Analysis Summary:")
+        print(results_df[['threshold', 'accuracy', 'high_income_precision', 'high_income_recall', 'high_income_f1']].to_string(index=False, float_format='%.3f'))
+
+        return {
+            'optimal_threshold': optimal_threshold,
+            'threshold_results': results_df,
+            'default_threshold_metrics': results_df[results_df['threshold'] == 0.5].iloc[0].to_dict() if 0.5 in results_df['threshold'].values else None,
+            'optimal_threshold_metrics': results_df.loc[optimal_idx].to_dict()
+        }
+
+    def full_model_selection_pipeline(self, X_train, X_test, y_train, y_test,
+                                    perform_grid_search=True, plot_results=True,
+                                    create_ensemble=True, optimize_threshold=True):
+        """
+        Complete model selection pipeline including CV, grid search, ensemble, and evaluation.
+
+        Parameters:
+        -----------
+        create_ensemble : bool
+            Whether to create stacking and voting ensemble models (default: True)
+        optimize_threshold : bool
+            Whether to find optimal classification threshold (default: True)
         """
         print("Starting comprehensive model selection pipeline...")
         print("="*70)
-        
+
         start_time = datetime.now()
-        
+
         # Step 1: Define models and parameters
         self.define_models_and_params()
-        
+
         # Step 2: Cross-validation baseline
         self.perform_cross_validation(X_train, y_train)
-        
+
         # Step 3: Grid search (optional)
         if perform_grid_search:
             self.perform_grid_search(X_train, y_train)
-        
-        # Step 4: Evaluate best models on test set
+
+        # Step 4: Create ensemble models (optional)
+        ensemble_results = None
+        if create_ensemble and self.best_models:
+            ensemble_results = self.create_ensemble_models(X_train, y_train)
+
+        # Step 5: Evaluate best models on test set (including ensembles)
         if self.best_models:
             test_results = self.evaluate_best_models(X_train, X_test, y_train, y_test)
         else:
             test_results = None
-        
-        # Step 5: Generate report
+
+        # Step 6: Threshold optimization (optional)
+        threshold_results = None
+        if optimize_threshold and self.best_models:
+            best_model, best_model_name = self.get_best_model()
+            if best_model is not None:
+                threshold_results = self.find_optimal_threshold(best_model, X_test, y_test)
+
+        # Step 7: Generate report
         report = self.generate_model_selection_report()
-        
-        # Step 6: Plot results
+
+        # Step 8: Plot results
         if plot_results:
             self.plot_model_comparison()
-        
-        # Step 7: Get best model
+
+        # Step 9: Get best model
         best_model, best_model_name = self.get_best_model()
-        
+
         end_time = datetime.now()
         duration = end_time - start_time
-        
+
         print(f"\nModel selection completed in {duration.total_seconds():.1f} seconds")
         print(f"Best overall model: {best_model_name}")
-        
+
         return {
             'best_model': best_model,
             'best_model_name': best_model_name,
             'cv_results': self.cv_results,
             'grid_search_results': self.grid_search_results,
             'test_results': test_results,
+            'ensemble_results': ensemble_results,
+            'threshold_results': threshold_results,
             'report': report
         }
 
 # Convenience function for quick model selection
-def select_best_model(X_train, X_test, y_train, y_test, 
-                     cv_folds=5, scoring='roc_auc', perform_grid_search=True, 
-                     plot_results=True, random_state=42):
+def select_best_model(X_train, X_test, y_train, y_test,
+                     cv_folds=5, scoring='roc_auc', perform_grid_search=True,
+                     plot_results=True, create_ensemble=True, optimize_threshold=True,
+                     random_state=42):
     """
     Convenience function to perform complete model selection with default settings.
-    
+
     Parameters:
     -----------
     X_train, X_test : array-like
@@ -427,23 +625,29 @@ def select_best_model(X_train, X_test, y_train, y_test,
         Whether to perform grid search (default: True)
     plot_results : bool
         Whether to create comparison plots (default: True)
+    create_ensemble : bool
+        Whether to create stacking/voting ensemble models (default: True)
+    optimize_threshold : bool
+        Whether to find optimal classification threshold (default: True)
     random_state : int
         Random state for reproducibility (default: 42)
-    
+
     Returns:
     --------
     dict : Dictionary containing best model and evaluation results
     """
     selector = ModelSelector(
-        cv_folds=cv_folds, 
-        scoring=scoring, 
+        cv_folds=cv_folds,
+        scoring=scoring,
         random_state=random_state
     )
-    
+
     return selector.full_model_selection_pipeline(
-        X_train, X_test, y_train, y_test, 
+        X_train, X_test, y_train, y_test,
         perform_grid_search=perform_grid_search,
-        plot_results=plot_results
+        plot_results=plot_results,
+        create_ensemble=create_ensemble,
+        optimize_threshold=optimize_threshold
     )
 
 # Advanced model selection with custom models
