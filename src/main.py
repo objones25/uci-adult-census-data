@@ -16,26 +16,27 @@ from preprocessing import preprocess_adult_census_data
 from model_selection import select_best_model
 
 # Optimal model configuration based on grid search results
-# Updated after adding interaction features (Occupation×Education, Age×Occupation,
-# Workclass×Occupation, Marital_Status×Age)
+# LightGBM outperformed all other models including XGBoost and sklearn's GradientBoosting
 OPTIMAL_MODEL_CONFIG = {
-    'model_type': 'Gradient Boosting',
+    'model_type': 'LightGBM',
     'parameters': {
-        'learning_rate': 0.2,
-        'max_depth': 5,
-        'min_samples_leaf': 4,
-        'min_samples_split': 10,
-        'n_estimators': 200,
-        'random_state': 42
+        'learning_rate': 0.1,
+        'max_depth': 7,
+        'min_child_samples': 30,
+        'n_estimators': 300,
+        'num_leaves': 50,
+        'subsample': 0.8,
+        'random_state': 42,
+        'verbosity': -1
     }
 }
 
 # Optimal preprocessing configuration
-# feature_selection_k increased to 20 to include interaction features
+# feature_selection_k increased to 25 to include all interaction features
 OPTIMAL_PREPROCESSING_CONFIG = {
     'target_col': 'Target',
     'apply_smote': True,
-    'feature_selection_k': 20,
+    'feature_selection_k': 25,
     'random_state': 42
 }
 
@@ -76,11 +77,11 @@ def train_optimal_model(X_train, y_train, save_model=True):
     print("\n" + "="*70)
     print("TRAINING OPTIMAL MODEL")
     print("="*70)
-    
-    from sklearn.ensemble import GradientBoostingClassifier
-    
+
+    from lightgbm import LGBMClassifier
+
     # Create model with optimal parameters
-    optimal_model = GradientBoostingClassifier(**OPTIMAL_MODEL_CONFIG['parameters'])
+    optimal_model = LGBMClassifier(**OPTIMAL_MODEL_CONFIG['parameters'])
     
     print(f"Training {OPTIMAL_MODEL_CONFIG['model_type']} with optimal parameters:")
     for param, value in OPTIMAL_MODEL_CONFIG['parameters'].items():
