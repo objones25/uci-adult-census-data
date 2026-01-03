@@ -1,0 +1,17 @@
+[project]
+name = "uci-adult-census-data"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "kagglehub>=0.3.13",
+    "matplotlib>=3.10.8",
+    "matplotlib-stubs>=0.3.11",
+    "numpy>=2.4.0",
+    "pandas>=2.3.3",
+    "scikit-learn>=1.8.0",
+    "imbalanced-learn>=0.12.0",
+    "scipy>=1.14.0",
+    "seaborn>=0.13.0",
+]

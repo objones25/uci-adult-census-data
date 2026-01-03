@@ -1,0 +1,161 @@
+{
+  "timestamp": "2026-01-02T19:22:23.105770",
+  "dataset_info": {
+    "original_shape": [
+      16282,
+      15
+    ],
+    "processed_shape": [
+      16161,
+      37
+    ],
+    "features_added": 22,
+    "rows_removed": 121
+  },
+  "preprocessing": {
+    "selected_features": [
+      "Age",
+      "Education_Num",
+      "Capital_Gain",
+      "Capital_Loss",
+      "Hours_per_week",
+      "Capital_Gain_log",
+      "Age_sqrt",
+      "Capital_Net",
+      "Has_Capital_Activity",
+      "Work_Intensity",
+      "High_Education",
+      "Education_target_encoded",
+      "Martial_Status_target_encoded",
+      "Occupation_target_encoded",
+      "Relationship_target_encoded",
+      "Occupation_Education_target_encoded",
+      "Age_Occupation_target_encoded",
+      "Workclass_Occupation_target_encoded",
+      "Marital_Age_target_encoded",
+      "Age_Group_numeric"
+    ],
+    "skewness_analysis": {
+      "Age": 0.55423873708619,
+      "fnlwgt": 1.4233037471644414,
+      "Education_Num": -0.32609376932763096,
+      "Capital_Gain": 11.775378744360921,
+      "Capital_Loss": 4.519437803403863,
+      "Hours_per_week": 0.2608484606244785
+    },
+    "outlier_summary": {
+      "Age": {
+        "IQR_outliers": 73,
+        "Z_score_outliers": 49,
+        "IQR_bounds": [
+          -2.0,
+          78.0
+        ],
+        "percentiles": [
+          17.0,
+          74.0
+        ]
+      },
+      "fnlwgt": {
+        "IQR_outliers": 471,
+        "Z_score_outliers": 160,
+        "IQR_bounds": [
+          -65717.25,
+          420844.75
+        ],
+        "percentiles": [
+          27085.75,
+          504997.75
+        ]
+      },
+      "Education_Num": {
+        "IQR_outliers": 596,
+        "Z_score_outliers": 111,
+        "IQR_bounds": [
+          4.5,
+          16.5
+        ],
+        "percentiles": [
+          3.0,
+          16.0
+        ]
+      },
+      "Capital_Gain": {
+        "IQR_outliers": 1323,
+        "Z_score_outliers": 116,
+        "IQR_bounds": [
+          0.0,
+          0.0
+        ],
+        "percentiles": [
+          0.0,
+          15024.0
+        ]
+      },
+      "Capital_Loss": {
+        "IQR_outliers": 763,
+        "Z_score_outliers": 746,
+        "IQR_bounds": [
+          0.0,
+          0.0
+        ],
+        "percentiles": [
+          0.0,
+          2001.0
+        ]
+      },
+      "Hours_per_week": {
+        "IQR_outliers": 4487,
+        "Z_score_outliers": 221,
+        "IQR_bounds": [
+          32.5,
+          52.5
+        ],
+        "percentiles": [
+          8.0,
+          80.0
+        ]
+      }
+    }
+  },
+  "model_performance": {
+    "model_type": "Gradient Boosting",
+    "parameters": {
+      "learning_rate": 0.2,
+      "max_depth": 5,
+      "min_samples_leaf": 4,
+      "min_samples_split": 10,
+      "n_estimators": 200,
+      "random_state": 42
+    },
+    "test_accuracy": 0.8623569440148469,
+    "test_roc_auc": 0.9167941294873552,
+    "classification_report": {
+      "0": {
+        "precision": 0.9087974172719936,
+        "recall": 0.9113719142047754,
+        "f1-score": 0.9100828450191958,
+        "support": 2471.0
+      },
+      "1": {
+        "precision": 0.7099337748344371,
+        "recall": 0.7034120734908137,
+        "f1-score": 0.7066578773895847,
+        "support": 762.0
+      },
+      "accuracy": 0.8623569440148469,
+      "macro avg": {
+        "precision": 0.8093655960532153,
+        "recall": 0.8073919938477945,
+        "f1-score": 0.8083703612043902,
+        "support": 3233.0
+      },
+      "weighted avg": {
+        "precision": 0.8619263700906085,
+        "recall": 0.8623569440148469,
+        "f1-score": 0.8621367190266922,
+        "support": 3233.0
+      }
+    }
+  }
+}
