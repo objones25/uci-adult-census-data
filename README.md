@@ -34,49 +34,59 @@ This project implements a complete end-to-end machine learning solution for inco
 
 ### Model Performance
 
-- **Best Model**: Gradient Boosting Classifier
-- **Test Accuracy**: 86.24%
-- **ROC-AUC**: 0.9168
-- **Training Time**: 8.1 seconds
+| Model | Test Accuracy | ROC-AUC | >50K Precision | >50K Recall | >50K F1 |
+| ----- | ------------- | ------- | -------------- | ----------- | ------- |
+| **Voting Ensemble** | **86.82%** | **0.9186** | **0.72** | **0.72** | **0.72** |
+| LightGBM | 86.30% | 0.9172 | 0.71 | 0.70 | 0.71 |
+| XGBoost | 86.24% | 0.9160 | 0.71 | 0.72 | 0.71 |
+| Gradient Boosting | 86.11% | 0.9166 | 0.70 | 0.71 | 0.71 |
+| Stacking Ensemble | 85.18% | 0.9181 | 0.66 | 0.76 | 0.71 |
 
-### Performance by Class
+**Best Single Model**: LightGBM (CV ROC-AUC: 0.9718)
+**Best Ensemble**: Voting Ensemble (LightGBM + XGBoost + Gradient Boosting)
 
-| Class | Precision | Recall | F1-Score | Support |
-| ----- | --------- | ------ | -------- | ------- |
-| ≤50K  | 0.91      | 0.91   | 0.91     | 2,471   |
-| >50K  | 0.71      | 0.70   | 0.71     | 762     |
+### Model Rankings by Cross-Validation
 
-### Recent Improvements
+| Rank | Model | CV ROC-AUC |
+| ---- | ----- | ---------- |
+| 1 | LightGBM | 0.9687 |
+| 2 | XGBoost | 0.9684 |
+| 3 | Random Forest | 0.9571 |
+| 4 | Gradient Boosting | 0.9493 |
+| 5 | K-Nearest Neighbors | 0.9195 |
+| 6 | Logistic Regression | 0.9174 |
 
-The model performance was significantly improved by adding **interaction features**:
+### Threshold Optimization
 
-| Metric | Before | After | Improvement |
-| ------ | ------ | ----- | ----------- |
-| Accuracy | 81.19% | 86.24% | +5.05% |
-| ROC-AUC | 0.8638 | 0.9168 | +0.053 |
-| >50K Precision | 0.59 | 0.71 | +0.12 |
-| >50K Recall | 0.64 | 0.70 | +0.06 |
-| >50K F1-Score | 0.62 | 0.71 | +0.09 |
+For applications requiring higher recall on high-income individuals:
 
-### Interaction Features Added
+| Threshold | Accuracy | >50K Precision | >50K Recall | >50K F1 |
+| --------- | -------- | -------------- | ----------- | ------- |
+| 0.50 (default) | 86.3% | 0.71 | 0.70 | 0.71 |
+| 0.45 (optimized) | 85.5% | 0.67 | 0.75 | 0.71 |
+| 0.35 | 84.0% | 0.63 | 0.80 | 0.70 |
 
-- **Occupation × Education**: Captures how education level impacts income differently across occupations
-- **Age × Occupation**: Captures experience/seniority effects within each occupation
-- **Workclass × Occupation**: Distinguishes self-employed vs employed professionals
-- **Marital_Status × Age**: Captures life-stage income patterns
+### Improvement History
 
-### Remaining Limitations
+| Metric | Baseline | +Interactions | +XGBoost/LightGBM | +Ensemble |
+| ------ | -------- | ------------- | ----------------- | --------- |
+| Accuracy | 81.19% | 86.24% | 86.30% | **86.82%** |
+| ROC-AUC | 0.8638 | 0.9168 | 0.9172 | **0.9186** |
+| >50K Recall | 0.64 | 0.70 | 0.70 | **0.72** |
 
-The model still has room for improvement on high-income prediction:
+### Interaction Features
 
-- **High-income recall**: 70% (misses 30% of high earners)
-- **High-income precision**: 71% (29% false positive rate)
+**Original (4 features):**
+- **Occupation × Education**: Role + education level impact
+- **Age × Occupation**: Experience/seniority within occupation
+- **Workclass × Occupation**: Self-employed vs employed professionals
+- **Marital_Status × Age**: Life-stage income patterns
 
-Potential further improvements:
-
-1. **Cost-Sensitive Learning**: Adjust class weights to penalize high-income misclassification
-2. **Threshold Optimization**: Tune classification threshold for specific business needs
-3. **External Data**: Incorporate economic indicators, cost of living adjustments
+**New (4 additional features):**
+- **Hours × Occupation**: Income scaling by hours in different jobs
+- **Age²**: Peak earning years (non-linear relationship)
+- **Education/Age Ratio**: Education density relative to age
+- **Capital × Professional**: Investment income by professional status
 
 ## Project Structure
 
@@ -197,16 +207,18 @@ probabilities = model.predict_proba(new_data_processed['X_test'])
 - **Skewness Reduction**: Log transformations for fnlwgt and Capital_Gain, sqrt for Age
 - **Outlier Handling**: Domain-specific rules + statistical methods (IQR, Z-score)
 - **Feature Engineering**: Age buckets, capital features, work intensity, education levels
-- **Interaction Features**: Occupation×Education, Age×Occupation, Workclass×Occupation, Marital_Status×Age
+- **Interaction Features**: 8 total (Occupation×Education, Age×Occupation, Workclass×Occupation, Marital_Status×Age, Hours×Occupation, Age², Education/Age, Capital×Professional)
 - **Categorical Encoding**: Mixed strategy (one-hot, target, frequency encoding)
-- **Feature Selection**: Mutual information-based selection of top 20 features
+- **Feature Selection**: Mutual information-based selection of top 25 features
 - **Class Balancing**: SMOTE oversampling for balanced training
 
 ### Model Selection
 
 - **Cross-Validation**: Stratified K-fold for robust evaluation
 - **Grid Search**: Comprehensive hyperparameter tuning
-- **Models Tested**: Logistic Regression, Random Forest, Gradient Boosting, K-NN
+- **Models Tested**: Logistic Regression, Random Forest, Gradient Boosting, K-NN, XGBoost, LightGBM
+- **Ensemble Methods**: Stacking Classifier, Voting Classifier
+- **Threshold Tuning**: Optimize precision/recall tradeoff for high-income prediction
 - **Evaluation Metrics**: ROC-AUC, accuracy, precision, recall, F1-score
 
 ### Key Features Selected (Top 10 by Importance)
@@ -261,6 +273,8 @@ python src/main.py
 - seaborn >= 0.13.0
 - scipy >= 1.14.0
 - kagglehub >= 0.3.13
+- xgboost >= 2.1.0
+- lightgbm >= 4.5.0
 
 ## License
 
