@@ -321,6 +321,38 @@ class AdultCensusPreprocessor:
             interactions_created += 1
             print("  Created: Marital_Age")
 
+        # 5. Hours × Occupation interaction (income scales with hours in some jobs)
+        if 'Hours_per_week' in df_interact.columns and 'Occupation' in df_interact.columns:
+            # Create hours buckets for interaction
+            hours_bins = [0, 20, 35, 45, 60, 100]
+            hours_labels = ['VeryPart', 'PartTime', 'FullTime', 'OverTime', 'Extreme']
+            hours_group = pd.cut(df_interact['Hours_per_week'], bins=hours_bins, labels=hours_labels, right=False)
+            df_interact['Hours_Occupation'] = (
+                hours_group.astype(str) + '_' +
+                df_interact['Occupation'].astype(str)
+            )
+            interactions_created += 1
+            print("  Created: Hours_Occupation")
+
+        # 6. Numeric interaction: Age squared (captures peak earning years)
+        if 'Age' in df_interact.columns:
+            df_interact['Age_squared'] = df_interact['Age'] ** 2
+            interactions_created += 1
+            print("  Created: Age_squared")
+
+        # 7. Numeric interaction: Education density (education relative to age)
+        if 'Education_Num' in df_interact.columns and 'Age' in df_interact.columns:
+            # Higher values = more education for age
+            df_interact['Education_Age_Ratio'] = df_interact['Education_Num'] / df_interact['Age']
+            interactions_created += 1
+            print("  Created: Education_Age_Ratio")
+
+        # 8. Capital × Professional interaction (investment income by professional status)
+        if 'Capital_Gain' in df_interact.columns and 'Is_Professional' in df_interact.columns:
+            df_interact['Capital_Professional'] = df_interact['Capital_Gain'] * df_interact['Is_Professional']
+            interactions_created += 1
+            print("  Created: Capital_Professional")
+
         print(f"  Total interaction features created: {interactions_created}")
         return df_interact
 
@@ -376,7 +408,7 @@ class AdultCensusPreprocessor:
         high_cardinality = ['Country']  # Frequency encoding + grouping
 
         # Interaction features - target encoding (high cardinality but meaningful combinations)
-        interaction_features = ['Occupation_Education', 'Age_Occupation', 'Workclass_Occupation', 'Marital_Age']
+        interaction_features = ['Occupation_Education', 'Age_Occupation', 'Workclass_Occupation', 'Marital_Age', 'Hours_Occupation']
         # Add interaction features that exist in the dataframe to medium cardinality for target encoding
         for feat in interaction_features:
             if feat in df_encoded.columns:
@@ -633,7 +665,7 @@ class AdultCensusPreprocessor:
             'categorical_features': categorical_features
         }
     
-    def preprocess_pipeline(self, df, target_col='Target', apply_smote=True, feature_selection_k=20):
+    def preprocess_pipeline(self, df, target_col='Target', apply_smote=True, feature_selection_k=25):
         """
         Main preprocessing pipeline that orchestrates all preprocessing steps.
         """
@@ -715,7 +747,7 @@ class AdultCensusPreprocessor:
         }
 
 # Convenience function for easy usage
-def preprocess_adult_census_data(df, target_col='Target', apply_smote=True, feature_selection_k=20, random_state=42):
+def preprocess_adult_census_data(df, target_col='Target', apply_smote=True, feature_selection_k=25, random_state=42):
     """
     Convenience function to preprocess Adult Census data with default settings.
     

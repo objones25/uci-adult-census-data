@@ -44,7 +44,7 @@ def test_preprocessing_pipeline():
             df=df,
             target_col='Target',
             apply_smote=True,
-            feature_selection_k=20,
+            feature_selection_k=25,
             random_state=42
         )
         
@@ -118,11 +118,11 @@ def test_preprocessing_pipeline():
             print("✗ Missing values found in training set")
         
         # Check 2: Feature selection worked
-        if len(results['feature_names']) == 15:
+        if len(results['feature_names']) == 25:
             print("✓ Feature selection returned correct number of features")
             checks_passed += 1
         else:
-            print(f"✗ Expected 15 features, got {len(results['feature_names'])}")
+            print(f"✗ Expected 25 features, got {len(results['feature_names'])}")
         
         # Check 3: SMOTE balanced the classes
         train_class_counts = np.bincount(results['y_train'])
